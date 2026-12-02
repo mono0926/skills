@@ -1,6 +1,7 @@
 ## mono作のAI Skills置き場
 
 - 自作の[AI Agent Skills](https://agentskills.io/home)
+- [antigravity-gemini-audit](antigravity-gemini-audit/SKILL.md): Gemini・Antigravity 前提でグローバル設定・skills-sync・各リポジトリの `.agents/`・AI プロンプト/モデル・CI を最新公式仕様へ一括監査・最適化するスキル
 - [auto-ci-repair](auto-ci-repair/SKILL.md): GitHub Actions の CI 実行をバックグラウンド監視（Reactive Wakeup）し、失敗時にログ調査・修正・再検証まで自律修復するスキル
 - [bambu-filament-tracker](bambu-filament-tracker/SKILL.md): GmailからBambu Labの購入履歴（フィラメント・本体）を自動集計するスキル
 - [dart-package-skill-creator](dart-package-skill-creator/SKILL.md): Dart/Flutter公式のSkills CLI 1.0仕様に準拠したパッケージ同梱用AI Agent Skillの作成・監査・改善スキル
