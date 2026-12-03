@@ -128,3 +128,34 @@ git status --short
 本スキルでコンテキスト分離・多観点精査を行うことで大半の欠陥はローカルで事前解消できる。その上で、以下のような**高リスク PR のみ**最後に異種モデルの目（`/swarm` で別モデルの `@verifier` を pin する、手元の別モデル CLI に差分を渡す、または GitHub 上で Copilot レビューを最終 1 パスだけ回す）を併用すると、同一モデルファミリー特有の盲点まで最小コストで補完できる：
 - 認証・課金・Security Rules・データ移行など高リスク変更
 - 大規模な新規アーキテクチャ導入・複数モジュール横断変更
+
+---
+
+### Step 5: テレメトリ記録（効果計測＆継続最適化）
+
+レビュー完了後、[scripts/telemetry.mjs](scripts/telemetry.mjs) を実行して観点別の検出・修正・却下内訳をローカル横断ログ（`~/.local/share/pre-pr-review/telemetry.jsonl`）へ 1 行追記する。
+
+```bash
+node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review --json '{
+  "repo": "<repo-basename>",
+  "mode": "lite",
+  "diffFiles": 3,
+  "diffLines": 85,
+  "rounds": 1,
+  "authorModel": "<model>",
+  "reviewerModel": "<model>",
+  "verdict": "READY",
+  "perspectives": [
+    {
+      "name": "Single Reviewer",
+      "found": {"critical": 0, "important": 1, "minor": 0},
+      "fixed": {"critical": 0, "important": 1, "minor": 0},
+      "dismissed": {"critical": 0, "important": 0, "minor": 0}
+    }
+  ],
+  "notes": "<固有名詞・実コード片を含まない抽象教訓>"
+}'
+```
+
+- **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクする）。
+- **効果集計・自動最適化**: 蓄積ログの集計には `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs analyze --since-last-opt --json` を使用し、採用率の低い観点の剪定・すり抜けカテゴリの昇格・Lite/Full 閾値調整・モデル世代変化への追従を継続的に行う。
