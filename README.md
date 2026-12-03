@@ -14,6 +14,7 @@
 - [merge](merge/SKILL.md): トピックブランチを Squash merge し、main に戻ってクリーンアップするスキル
 - [npm-upgrade](npm-upgrade/SKILL.md): Node.js/Cloud Functionsパッケージのメジャー一括アップグレード・CHANGELOG要約・マージ時デプロイ担保・PR起票スキル
 - [pdf-spread-splitter](pdf-spread-splitter/SKILL.md): 見開きスキャンPDF（A3/B4等）の自動回転補正・無劣化二分割・連番結合・重複検知・白紙除外・ノンブル検証スキル
+- [pre-pr-review](pre-pr-review/SKILL.md): PR作成・Ready for review前に独立レビュアー（小規模は単体サブエージェント、中大規模はrun_workflow多観点並列）でdiffと周辺コードを敵対的精査・事前修正するスキル
 - [reflect-reviews](reflect-reviews/SKILL.md): コードレビュー指摘の精査・修正反映・却下判断・PR コミット追加スキル
 - [release-pub](release-pub/SKILL.md): Dart / Flutter パッケージの pub.dev リリースワークフロースキル
 
