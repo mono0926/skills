@@ -12,8 +12,10 @@ description: トピックブランチを事前レビュー（pre-pr-review 未�
 
 ## 手順
 1. **事前コードレビュー（`pre-pr-review`）と品質確認**:
-   - **二重実行の回避**: 現在の最新差分（コミット済み＋未コミット変更）に対して直前に `pre-pr-review` を完了済みで、その後に追加変更がない場合はスキップします。
-   - **自律実行**: 上記に該当せず、かつドキュメントの誤字脱字修正や 1〜2 行の明白な設定微調整など極めて軽微な変更でない場合は、`pre-pr-review` スキルを読み込んで実行し、`Critical` / `Important` な指摘を解消・再検証してから次へ進みます。
+   - **スタンプによる自動判定（二重実行の回避）**: まず対象リポジトリで `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs check-status --json` を実行します（直前の会話コンテキストで完了済みの場合も含め、機械的に最新状態を判定します）。
+     - `reviewed: true`（`reason: "tree_exact_match"`）の場合: 最新状態（未コミット状態でレビューした変更をそのままコミットした場合を含む）まで `pre-pr-review` 済みのため **スキップ** し、`stamp` の情報（`mode` / `rounds`）を PR 本文へ転記します。
+     - `reason: "base_advanced_same_diff"`（`sameDiffOnly: true`）の場合: 自身の変更差分自体はレビュー済みと完全一致しベースブランチの無関係な更新を取り込んだだけのため、品質ゲートの再通過のみでスキップ可能です（重要基盤ファイルへの波及が疑われる場合のみ再確認します）。
+     - 上記以外（`no_stamp` / `verdict_not_ready` / `changed_since_review`）の場合: ドキュメントの誤字脱字修正や 1〜2 行の明白な設定微調整など極めて軽微な変更でない限り、`pre-pr-review` スキルを読み込んで実行し、`Critical` / `Important` な指摘を解消・再検証して `telemetry.mjs record-review`（スタンプ自動記録）を完了させてから次へ進みます。
    - **CI 検証方針**: リポジトリの公開状態を確認し、Public リポジトリでは CI 通過を確認、Private リポジトリでは GitHub Actions を待たずローカルの品質ゲート（format / analyze / lint / test 等）でワークフロー相当の検証を完了させます。
 2. **プルリクエスト（PR）の処理**:
    - 未コミットの変更があれば適切な粒度でコミット・プッシュします。

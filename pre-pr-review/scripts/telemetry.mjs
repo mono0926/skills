@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -30,6 +32,7 @@ function getPaths() {
     dir,
     telemetryFile: path.join(dir, "telemetry.jsonl"),
     stateFile: path.join(dir, "optimizer_state.json"),
+    stampsFile: path.join(dir, "review_stamps.json"),
   };
 }
 
@@ -381,6 +384,381 @@ function readState() {
       lastSummary: null,
     };
   }
+}
+
+const MAX_STAMP_ENTRIES = 200;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+function runGit(cwd, args, { env, encoding = "utf8" } = {}) {
+  return execFileSync("git", args, {
+    cwd,
+    env: env ? { ...process.env, ...env } : process.env,
+    encoding,
+    maxBuffer: GIT_MAX_BUFFER,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+function tryRunGit(cwd, args, options) {
+  try {
+    return runGit(cwd, args, options);
+  } catch {
+    return null;
+  }
+}
+
+function resolveBaseSha(toplevel, baseRefOverride) {
+  const candidates = baseRefOverride
+    ? [baseRefOverride]
+    : ["origin/HEAD", "origin/main", "main", "master"];
+  for (const ref of candidates) {
+    const resolved = tryRunGit(toplevel, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      ref,
+    ]);
+    if (!resolved) {
+      continue;
+    }
+    const mergeBase = tryRunGit(toplevel, ["merge-base", ref, "HEAD"]);
+    if (mergeBase && mergeBase.trim()) {
+      return mergeBase.trim();
+    }
+  }
+  return null;
+}
+
+function computeTreeOid(toplevel, headSha, isDirty) {
+  if (!isDirty && headSha) {
+    const cleanTree = tryRunGit(toplevel, [
+      "rev-parse",
+      "--verify",
+      "HEAD^{tree}",
+    ]);
+    if (cleanTree && cleanTree.trim()) {
+      return cleanTree.trim();
+    }
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pre-pr-tree-"));
+  const indexFile = path.join(tmpDir, "index");
+  try {
+    const env = { GIT_INDEX_FILE: indexFile };
+    if (headSha) {
+      runGit(toplevel, ["read-tree", headSha], { env });
+    } else {
+      runGit(toplevel, ["read-tree", "--empty"], { env });
+    }
+    runGit(toplevel, ["add", "-A"], { env });
+    return runGit(toplevel, ["write-tree"], { env }).trim();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function computeDiffHash(toplevel, baseSha) {
+  if (!baseSha) {
+    return null;
+  }
+  const hasher = createHash("sha256");
+  const diffBuf = runGit(
+    toplevel,
+    ["diff", "--no-ext-diff", "--binary", baseSha],
+    { encoding: null },
+  );
+  hasher.update("DIFF\0");
+  hasher.update(diffBuf);
+
+  const untrackedBuf = runGit(
+    toplevel,
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+    { encoding: null },
+  );
+  const relPaths = untrackedBuf
+    .toString("utf8")
+    .split("\0")
+    .filter((p) => p.length > 0)
+    .sort();
+  for (const relPath of relPaths) {
+    const fullPath = path.join(toplevel, relPath);
+    let stat;
+    try {
+      stat = fs.lstatSync(fullPath);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      continue;
+    }
+    hasher.update(`\0UNTRACKED:${relPath}\0`);
+    if (stat.isSymbolicLink()) {
+      hasher.update(`LINK:${fs.readlinkSync(fullPath)}`);
+    } else {
+      hasher.update(fs.readFileSync(fullPath));
+    }
+  }
+  return hasher.digest("hex");
+}
+
+function collectGitSnapshot(cwd = process.cwd(), baseRefOverride = undefined) {
+  const resolvedCwd = path.resolve(cwd);
+  if (!fs.existsSync(resolvedCwd)) {
+    return null;
+  }
+  const toplevelRaw = tryRunGit(resolvedCwd, [
+    "rev-parse",
+    "--show-toplevel",
+  ]);
+  if (!toplevelRaw || !toplevelRaw.trim()) {
+    return null;
+  }
+  const toplevel = fs.realpathSync(toplevelRaw.trim());
+  const commonDirRaw = runGit(toplevel, [
+    "rev-parse",
+    "--git-common-dir",
+  ]).trim();
+  const normalizedCommonDir = fs.realpathSync(
+    path.resolve(toplevel, commonDirRaw),
+  );
+  const repoKey = createHash("sha256")
+    .update(normalizedCommonDir)
+    .digest("hex");
+  const repo = path.basename(toplevel);
+
+  const branchRaw = tryRunGit(toplevel, ["symbolic-ref", "--short", "HEAD"]);
+  const branch =
+    branchRaw && branchRaw.trim() ? branchRaw.trim() : "HEAD";
+  const headRaw = tryRunGit(toplevel, ["rev-parse", "--verify", "HEAD"]);
+  const headSha = headRaw && headRaw.trim() ? headRaw.trim() : null;
+  const statusRaw = runGit(toplevel, ["status", "--porcelain=v1"]);
+  const isDirty = statusRaw.trim().length > 0;
+
+  const treeOid = computeTreeOid(toplevel, headSha, isDirty);
+  const baseSha = headSha ? resolveBaseSha(toplevel, baseRefOverride) : null;
+  const diffHash = computeDiffHash(toplevel, baseSha);
+
+  return {
+    toplevel,
+    current: {
+      repoKey,
+      repo,
+      branch,
+      headSha,
+      treeOid,
+      baseSha,
+      diffHash,
+      isDirty,
+    },
+  };
+}
+
+function readStamps() {
+  const { stampsFile } = getPaths();
+  if (!fs.existsSync(stampsFile)) {
+    return { schemaVersion: 1, entries: [] };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(stampsFile, "utf8"));
+    const entries = Array.isArray(parsed?.entries)
+      ? parsed.entries.filter((e) => e && typeof e === "object")
+      : [];
+    return { schemaVersion: 1, entries };
+  } catch (err) {
+    console.error(
+      `[telemetry] Warning: failed to parse review_stamps.json (${err.message}); treating as empty`,
+    );
+    return { schemaVersion: 1, entries: [] };
+  }
+}
+
+function writeStamps(data) {
+  const { dir, stampsFile } = getPaths();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(stampsFile, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  return stampsFile;
+}
+
+function saveReviewStamp({
+  cwd = process.cwd(),
+  baseRef = undefined,
+  mode = "lite",
+  rounds = 1,
+  verdict = "READY",
+  timestamp = undefined,
+}) {
+  const snapshot = collectGitSnapshot(cwd, baseRef);
+  if (!snapshot) {
+    return null;
+  }
+  const { current } = snapshot;
+  const stamp = {
+    repoKey: current.repoKey,
+    repo: current.repo,
+    branch: current.branch,
+    headSha: current.headSha,
+    treeOid: current.treeOid,
+    baseSha: current.baseSha,
+    diffHash: current.diffHash,
+    mode,
+    rounds,
+    verdict,
+    timestamp:
+      typeof timestamp === "string" && timestamp.trim()
+        ? timestamp.trim()
+        : new Date().toISOString(),
+  };
+
+  const existing = readStamps();
+  const filtered = existing.entries.filter(
+    (e) =>
+      !(
+        e.repoKey === stamp.repoKey &&
+        e.branch === stamp.branch &&
+        e.treeOid === stamp.treeOid
+      ),
+  );
+  const nextEntries = [stamp, ...filtered].slice(0, MAX_STAMP_ENTRIES);
+  writeStamps({ schemaVersion: 1, entries: nextEntries });
+  return stamp;
+}
+
+function computeCommitsSinceReview(toplevel, stampHeadSha, currentHeadSha) {
+  if (!stampHeadSha || !currentHeadSha) {
+    return null;
+  }
+  if (stampHeadSha === currentHeadSha) {
+    return 0;
+  }
+  const isAncestor = tryRunGit(toplevel, [
+    "merge-base",
+    "--is-ancestor",
+    stampHeadSha,
+    currentHeadSha,
+  ]);
+  if (isAncestor === null) {
+    return null;
+  }
+  const countRaw = tryRunGit(toplevel, [
+    "rev-list",
+    "--count",
+    `${stampHeadSha}..${currentHeadSha}`,
+  ]);
+  if (!countRaw) {
+    return null;
+  }
+  const count = Number(countRaw.trim());
+  return Number.isInteger(count) && count >= 0 ? count : null;
+}
+
+function checkReviewStatus({ cwd = process.cwd(), baseRef = undefined } = {}) {
+  const snapshot = collectGitSnapshot(cwd, baseRef);
+  if (!snapshot) {
+    return {
+      schemaVersion: 1,
+      isGitRepo: false,
+      reviewed: false,
+      sameDiffOnly: false,
+      reason: "not_a_git_repo",
+      current: null,
+      stamp: null,
+      commitsSinceReview: null,
+    };
+  }
+  const { toplevel, current } = snapshot;
+  const { entries } = readStamps();
+  const repoEntries = entries.filter((e) => e.repoKey === current.repoKey);
+
+  const exactMatch =
+    repoEntries.find(
+      (e) =>
+        e.verdict === "READY" &&
+        e.branch === current.branch &&
+        e.treeOid === current.treeOid,
+    ) ??
+    repoEntries.find(
+      (e) => e.verdict === "READY" && e.treeOid === current.treeOid,
+    );
+
+  if (exactMatch) {
+    return {
+      schemaVersion: 1,
+      isGitRepo: true,
+      reviewed: true,
+      sameDiffOnly: false,
+      reason: "tree_exact_match",
+      current,
+      stamp: exactMatch,
+      commitsSinceReview: computeCommitsSinceReview(
+        toplevel,
+        exactMatch.headSha,
+        current.headSha,
+      ),
+    };
+  }
+
+  const sameDiffMatch = current.diffHash
+    ? (repoEntries.find(
+        (e) =>
+          e.verdict === "READY" &&
+          e.branch === current.branch &&
+          e.diffHash === current.diffHash,
+      ) ??
+      repoEntries.find(
+        (e) => e.verdict === "READY" && e.diffHash === current.diffHash,
+      ))
+    : null;
+
+  if (sameDiffMatch) {
+    return {
+      schemaVersion: 1,
+      isGitRepo: true,
+      reviewed: false,
+      sameDiffOnly: true,
+      reason: "base_advanced_same_diff",
+      current,
+      stamp: sameDiffMatch,
+      commitsSinceReview: computeCommitsSinceReview(
+        toplevel,
+        sameDiffMatch.headSha,
+        current.headSha,
+      ),
+    };
+  }
+
+  const latest =
+    repoEntries.find((e) => e.branch === current.branch) ?? repoEntries[0] ?? null;
+  if (!latest) {
+    return {
+      schemaVersion: 1,
+      isGitRepo: true,
+      reviewed: false,
+      sameDiffOnly: false,
+      reason: "no_stamp",
+      current,
+      stamp: null,
+      commitsSinceReview: null,
+    };
+  }
+
+  const reason =
+    latest.treeOid === current.treeOid && latest.verdict !== "READY"
+      ? "verdict_not_ready"
+      : "changed_since_review";
+
+  return {
+    schemaVersion: 1,
+    isGitRepo: true,
+    reviewed: false,
+    sameDiffOnly: false,
+    reason,
+    current,
+    stamp: latest,
+    commitsSinceReview: computeCommitsSinceReview(
+      toplevel,
+      latest.headSha,
+      current.headSha,
+    ),
+  };
 }
 
 function sumCounts(c) {
@@ -783,13 +1161,17 @@ function main() {
   const [, , subcommand, ...rest] = process.argv;
   if (!subcommand || subcommand === "--help" || subcommand === "-h") {
     console.log(
-      "Usage: telemetry.mjs <record-review|record-escape|analyze|mark-optimized> [options]",
+      "Usage: telemetry.mjs <record-review|record-escape|analyze|mark-optimized|check-status|mark-reviewed> [options]",
     );
     return;
   }
 
-  const booleanFlags = new Set(["stdin", "strict", "since-last-opt"]);
-  if (subcommand === "analyze") {
+  const booleanFlags = new Set(["stdin", "strict", "since-last-opt", "no-stamp"]);
+  if (
+    subcommand === "analyze" ||
+    subcommand === "check-status" ||
+    subcommand === "mark-reviewed"
+  ) {
     booleanFlags.add("json");
   }
   const flags = parseCliFlags(rest, booleanFlags);
@@ -800,7 +1182,70 @@ function main() {
     const sanitized = sanitizePayload(raw, strict);
     const record = validateAndBuildReview(sanitized);
     const file = appendRecord(record);
-    console.log(JSON.stringify({ ok: true, file, record }));
+    const stamp =
+      flags["no-stamp"] || record.mode === "codebase_audit"
+        ? null
+        : saveReviewStamp({
+            cwd: flags.cwd || process.cwd(),
+            baseRef: flags["base-ref"],
+            mode: record.mode,
+            rounds: record.rounds,
+            verdict: record.verdict,
+            timestamp: record.timestamp,
+          });
+    console.log(JSON.stringify({ ok: true, file, record, stamp }));
+    return;
+  }
+
+  if (subcommand === "check-status") {
+    const status = checkReviewStatus({
+      cwd: flags.cwd || process.cwd(),
+      baseRef: flags["base-ref"],
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(status, null, 2));
+    } else if (!status.isGitRepo) {
+      console.log("NOT_A_GIT_REPO");
+    } else if (status.reviewed) {
+      console.log(
+        `REVIEWED (${status.reason}): ${status.current.repo}@${status.current.branch} mode=${status.stamp.mode} rounds=${status.stamp.rounds}`,
+      );
+    } else {
+      console.log(
+        `NOT_REVIEWED (${status.reason}): ${status.current.repo}@${status.current.branch}`,
+      );
+    }
+    return;
+  }
+
+  if (subcommand === "mark-reviewed") {
+    const mode = flags.mode ? assertNonEmptyString(flags.mode, "mode") : "lite";
+    if (mode !== "lite" && mode !== "full") {
+      throw new Error("Invalid field 'mode': expected 'lite' or 'full'");
+    }
+    const rounds =
+      flags.rounds !== undefined
+        ? assertNonNegativeInt(Number(flags.rounds), "rounds", 1)
+        : 1;
+    const verdict = flags.verdict
+      ? assertNonEmptyString(flags.verdict, "verdict")
+      : "READY";
+    if (!VALID_VERDICTS.has(verdict)) {
+      throw new Error(
+        `Invalid field 'verdict': expected one of ${[...VALID_VERDICTS].join(", ")}`,
+      );
+    }
+    const stamp = saveReviewStamp({
+      cwd: flags.cwd || process.cwd(),
+      baseRef: flags["base-ref"],
+      mode,
+      rounds,
+      verdict,
+    });
+    if (!stamp) {
+      throw new Error("Current directory is not inside a Git repository");
+    }
+    console.log(JSON.stringify({ ok: true, stamp }));
     return;
   }
 

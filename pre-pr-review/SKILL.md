@@ -131,9 +131,9 @@ git status --short
 
 ---
 
-### Step 5: テレメトリ記録（効果計測＆継続最適化）
+### Step 5: テレメトリ記録＆レビュー済みスタンプ保存（効果計測＆二重実行防止）
 
-レビュー完了後、[scripts/telemetry.mjs](scripts/telemetry.mjs) を実行して観点別の検出・修正・却下内訳をローカル横断ログ（`~/.local/share/pre-pr-review/telemetry.jsonl`）へ 1 行追記する。
+レビュー完了後（最終修正を反映した状態の**対象リポジトリのルートディレクトリ**で）、[scripts/telemetry.mjs](scripts/telemetry.mjs) を実行して観点別の検出・修正・却下内訳を `~/.local/share/pre-pr-review/telemetry.jsonl` へ追記します。同時に、カレントリポジトリの最新ツリー指紋（`treeOid`）と差分ハッシュが `~/.local/share/pre-pr-review/review_stamps.json` へ自動記録され、後続の `/merge` 実行時に二度手間を防ぎます（別ディレクトリから呼ぶ場合は `--cwd <repo-path>` を指定し、スタンプのみを記録したい場合は `mark-reviewed`、スタンプ更新を抑止したい場合は `--no-stamp` を付けます）。
 
 ```bash
 node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review --json '{
@@ -157,5 +157,6 @@ node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review -
 }'
 ```
 
-- **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクする）。
+- **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクし、スタンプログにはリポジトリ共通ディレクトリの SHA-256 ハッシュのみを保持します）。
+- **レビュー済み状態の確認**: 現在の作業ツリー・最新コミットまで `pre-pr-review` が完了しているか機械判定するには `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs check-status --json` を実行します（未コミット状態で `READY` を記録した直後にそのままコミットした場合も `reviewed: true` を維持します）。
 - **効果集計・自動最適化**: 蓄積ログの集計には `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs analyze --since-last-opt --json` を使用し、採用率の低い観点の剪定・すり抜けカテゴリの昇格・Lite/Full 閾値調整・モデル世代変化への追従を継続的に行う。

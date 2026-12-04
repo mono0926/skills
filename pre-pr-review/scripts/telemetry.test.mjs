@@ -235,3 +235,194 @@ test("analyze tolerates malformed JSON lines without crashing", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function runGit(cwd, args) {
+  return execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "init.defaultBranch=main",
+      ...args,
+    ],
+    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
+}
+
+function makeReviewPayload(verdict = "READY", mode = "lite") {
+  return JSON.stringify({
+    repo: "sample-app",
+    mode,
+    diffFiles: 2,
+    diffLines: 30,
+    rounds: 1,
+    verdict,
+    perspectives: [
+      {
+        name: "Single Reviewer",
+        found: { critical: 0, important: 0, minor: 0 },
+        fixed: { critical: 0, important: 0, minor: 0 },
+        dismissed: { critical: 0, important: 0, minor: 0 },
+      },
+    ],
+  });
+}
+
+test("check-status returns not_a_git_repo outside git repositories", () => {
+  const dataDir = makeTempDir();
+  const nonGitDir = makeTempDir();
+  try {
+    const res = runCli(["check-status", "--cwd", nonGitDir, "--json"], dataDir);
+    assert.equal(res.isGitRepo, false);
+    assert.equal(res.reviewed, false);
+    assert.equal(res.reason, "not_a_git_repo");
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(nonGitDir, { recursive: true, force: true });
+  }
+});
+
+test("review stamp survives dirty->commit unchanged, invalidates on edit, and checks verdict", () => {
+  const dataDir = makeTempDir();
+  const repoDir = makeTempDir();
+  try {
+    runGit(repoDir, ["init"]);
+    fs.writeFileSync(path.join(repoDir, "app.txt"), "v1\n", "utf8");
+    runGit(repoDir, ["add", "-A"]);
+    runGit(repoDir, ["commit", "-m", "init"]);
+    runGit(repoDir, ["checkout", "-b", "feat/x"]);
+
+    // 1. Before any stamp
+    const before = runCli(["check-status", "--cwd", repoDir, "--json"], dataDir);
+    assert.equal(before.isGitRepo, true);
+    assert.equal(before.reviewed, false);
+    assert.equal(before.reason, "no_stamp");
+
+    // 2. Dirty working tree with FIX_REQUIRED verdict -> verdict_not_ready
+    fs.writeFileSync(path.join(repoDir, "app.txt"), "v2\n", "utf8");
+    fs.writeFileSync(path.join(repoDir, "new.txt"), "untracked\n", "utf8");
+    runCli(
+      [
+        "record-review",
+        "--cwd",
+        repoDir,
+        "--json",
+        makeReviewPayload("FIX_REQUIRED"),
+      ],
+      dataDir,
+    );
+    const notReady = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(notReady.reviewed, false);
+    assert.equal(notReady.reason, "verdict_not_ready");
+
+    // 3. Record READY while dirty -> reviewed: true
+    const rec = runCli(
+      [
+        "record-review",
+        "--cwd",
+        repoDir,
+        "--json",
+        makeReviewPayload("READY", "full"),
+      ],
+      dataDir,
+    );
+    assert.equal(rec.stamp.verdict, "READY");
+    assert.equal(rec.stamp.isDirty, undefined); // not needed in stamp
+    const dirtyOk = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(dirtyOk.reviewed, true);
+    assert.equal(dirtyOk.reason, "tree_exact_match");
+    assert.equal(dirtyOk.commitsSinceReview, 0);
+
+    // 4. Commit the exact reviewed changes -> still tree_exact_match!
+    runGit(repoDir, ["add", "-A"]);
+    runGit(repoDir, ["commit", "-m", "feat: v2"]);
+    const committedOk = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(committedOk.reviewed, true);
+    assert.equal(committedOk.reason, "tree_exact_match");
+    assert.equal(committedOk.commitsSinceReview, 1);
+
+    // 5. Modify file after review -> changed_since_review
+    fs.writeFileSync(path.join(repoDir, "app.txt"), "v3\n", "utf8");
+    const edited = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(edited.reviewed, false);
+    assert.equal(edited.reason, "changed_since_review");
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("review stamps share repoKey across git worktrees and detect base_advanced_same_diff on rebase", () => {
+  const dataDir = makeTempDir();
+  const repoDir = makeTempDir();
+  const wtParent = makeTempDir();
+  const wtDir = path.join(wtParent, "wt-other");
+  try {
+    runGit(repoDir, ["init"]);
+    fs.writeFileSync(path.join(repoDir, "shared.txt"), "base\n", "utf8");
+    fs.writeFileSync(path.join(repoDir, "other.txt"), "base-other\n", "utf8");
+    runGit(repoDir, ["add", "-A"]);
+    runGit(repoDir, ["commit", "-m", "init"]);
+
+    // Feature branch edit & READY stamp
+    runGit(repoDir, ["checkout", "-b", "feat/topic"]);
+    fs.writeFileSync(path.join(repoDir, "shared.txt"), "topic-change\n", "utf8");
+    runGit(repoDir, ["add", "-A"]);
+    runGit(repoDir, ["commit", "-m", "feat: topic"]);
+    runCli(
+      ["mark-reviewed", "--cwd", repoDir, "--mode", "full", "--rounds", "2"],
+      dataDir,
+    );
+
+    // Separate worktree on main -> shares repoKey, sees reviewed: false
+    runGit(repoDir, ["worktree", "add", "-b", "feat/other", wtDir, "main"]);
+    const wtStatus = runCli(["check-status", "--cwd", wtDir, "--json"], dataDir);
+    assert.equal(wtStatus.reviewed, false);
+    assert.equal(wtStatus.reason, "changed_since_review");
+
+    // Advance main with an unrelated file and rebase feat/topic onto main
+    runGit(repoDir, ["checkout", "main"]);
+    fs.writeFileSync(path.join(repoDir, "other.txt"), "main-updated\n", "utf8");
+    runGit(repoDir, ["add", "-A"]);
+    runGit(repoDir, ["commit", "-m", "chore: update other"]);
+
+    runGit(repoDir, ["checkout", "feat/topic"]);
+    runGit(repoDir, ["rebase", "main"]);
+
+    const rebased = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(rebased.reviewed, false);
+    assert.equal(rebased.sameDiffOnly, true);
+    assert.equal(rebased.reason, "base_advanced_same_diff");
+
+    // Re-stamping after rebase brings it back to reviewed: true
+    runCli(["mark-reviewed", "--cwd", repoDir, "--mode", "full"], dataDir);
+    const restamped = runCli(
+      ["check-status", "--cwd", repoDir, "--json"],
+      dataDir,
+    );
+    assert.equal(restamped.reviewed, true);
+    assert.equal(restamped.reason, "tree_exact_match");
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(wtParent, { recursive: true, force: true });
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
