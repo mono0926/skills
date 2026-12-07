@@ -95,7 +95,7 @@ git status --short
 
 ---
 
-### Step 3: 集約・トリアージと修正ループ（最大 2 周）
+### Step 3: 集約・トリアージと修正ループ（計最大 3 ラウンド）
 
 レビュアーからの報告を受け取ったら、親エージェントが以下を実施する。
 
@@ -112,7 +112,7 @@ git status --short
    - `Critical` または `Important` を 1 件でも修正した場合は、**再レビューを 1 回** 回す：
      - Lite モード: 同じサブエージェントへ `send_message` で修正後の差分（または再確認対象）を送り、指摘解消と新規バグ有無を確認する。
      - Full モード: 修正が関係する観点のエージェントのみ再確認する。
-   - 修正ループは **最大 2 周** で打ち切り、判断が割れる点や残存リスクがあればユーザーへ明確に報告する。
+   - 修正ループは **初回レビュー＋再レビュー最大 2 回（計最大 3 ラウンド）** で打ち切り、判断が割れる点や残存リスクがあればユーザーへ明確に報告する。
 
 ---
 
@@ -157,6 +157,10 @@ node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review -
 }'
 ```
 
+- **標準観点名とモデル識別子の統一**:
+  - `perspectives[].name` は集計分散を防ぐため、標準観点名を使用する（Lite: `"Single Reviewer"`、Full: `"Correctness & Edge Cases"` / `"Architecture & Project Rules"` / `"Tests & Verification"` / `"Security, Data Integrity & Performance"`。既知エイリアスはスクリプト側でも自動正規化される）。
+  - `authorModel` / `reviewerModel` にはサブエージェント名ではなくモデル識別子（小文字ケバブケース推奨、例: `gemini-4-neon-medium`。不明な場合のみ `"unknown"`）を記録する。
+  - `dismissed` が 1 件以上ある観点には、可能な限り `dismissReasons`（`false_positive` / `nitpick` / `out_of_scope` / `intentional_design`）を併記する。
 - **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクし、スタンプログにはリポジトリ共通ディレクトリの SHA-256 ハッシュのみを保持します）。
 - **レビュー済み状態の確認**: 現在の作業ツリー・最新コミットまで `pre-pr-review` が完了しているか機械判定するには `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs check-status --json` を実行します（未コミット状態で `READY` を記録した直後にそのままコミットした場合も `reviewed: true` を維持します）。
 - **効果集計・自動最適化**: 蓄積ログの集計には `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs analyze --since-last-opt --json` を使用し、採用率の低い観点の剪定・すり抜けカテゴリの昇格・Lite/Full 閾値調整・モデル世代変化への追従を継続的に行う。

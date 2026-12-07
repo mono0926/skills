@@ -426,3 +426,144 @@ test("review stamps share repoKey across git worktrees and detect base_advanced_
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });
+
+test("canonicalizes standard perspective aliases on record and analyze while preserving custom names", () => {
+  const dir = makeTempDir();
+  try {
+    // Seed a legacy record directly into telemetry.jsonl with unnormalized names
+    const legacyRecord = {
+      schemaVersion: 1,
+      type: "pre_pr_review",
+      timestamp: new Date().toISOString(),
+      repo: "sample-app",
+      mode: "full",
+      diffFiles: 8,
+      diffLines: 400,
+      rounds: 2,
+      authorModel: "model-a",
+      reviewerModel: "model-a",
+      verdict: "READY",
+      perspectives: [
+        {
+          name: "correctness_edge_cases",
+          found: { critical: 1, important: 1, minor: 0 },
+          fixed: { critical: 1, important: 1, minor: 0 },
+          dismissed: { critical: 0, important: 0, minor: 0 },
+        },
+        {
+          name: "Architecture & Rules",
+          found: { critical: 0, important: 1, minor: 1 },
+          fixed: { critical: 0, important: 1, minor: 0 },
+          dismissed: { critical: 0, important: 0, minor: 1 },
+        },
+        {
+          name: "security",
+          found: { critical: 0, important: 2, minor: 0 },
+          fixed: { critical: 0, important: 2, minor: 0 },
+          dismissed: { critical: 0, important: 0, minor: 0 },
+        },
+        {
+          name: "tests",
+          found: { critical: 0, important: 1, minor: 0 },
+          fixed: { critical: 0, important: 1, minor: 0 },
+          dismissed: { critical: 0, important: 0, minor: 0 },
+        },
+      ],
+    };
+    fs.writeFileSync(
+      path.join(dir, "telemetry.jsonl"),
+      `${JSON.stringify(legacyRecord)}\n`,
+      "utf8",
+    );
+
+    // Record a new review with different aliases plus a custom perspective
+    const rec = runCli(
+      [
+        "record-review",
+        "--no-stamp",
+        "--json",
+        JSON.stringify({
+          repo: "sample-app",
+          mode: "full",
+          diffFiles: 5,
+          diffLines: 250,
+          rounds: 1,
+          verdict: "READY",
+          perspectives: [
+            {
+              name: "correctness",
+              found: { critical: 0, important: 2, minor: 0 },
+              fixed: { critical: 0, important: 2, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+            {
+              name: "architecture",
+              found: { critical: 0, important: 1, minor: 0 },
+              fixed: { critical: 0, important: 1, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+            {
+              name: "Security & Data Integrity",
+              found: { critical: 1, important: 0, minor: 0 },
+              fixed: { critical: 1, important: 0, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+            {
+              name: "tests_verification",
+              found: { critical: 0, important: 2, minor: 0 },
+              fixed: { critical: 0, important: 2, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+            {
+              name: "Accessibility Audit",
+              found: { critical: 0, important: 1, minor: 0 },
+              fixed: { critical: 0, important: 1, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+          ],
+        }),
+      ],
+      dir,
+    );
+
+    assert.deepEqual(
+      rec.record.perspectives.map((p) => p.name),
+      [
+        "Correctness & Edge Cases",
+        "Architecture & Project Rules",
+        "Security, Data Integrity & Performance",
+        "Tests & Verification",
+        "Accessibility Audit",
+      ],
+    );
+
+    const analysis = runCli(["analyze", "--json"], dir);
+    assert.equal(
+      analysis.metrics.byPerspective["Correctness & Edge Cases"].runs,
+      2,
+    );
+    assert.equal(
+      analysis.metrics.byPerspective["Architecture & Project Rules"].runs,
+      2,
+    );
+    assert.equal(
+      analysis.metrics.byPerspective["Security, Data Integrity & Performance"]
+        .runs,
+      2,
+    );
+    assert.equal(
+      analysis.metrics.byPerspective["Tests & Verification"].runs,
+      2,
+    );
+    assert.equal(
+      analysis.metrics.byPerspective["Accessibility Audit"].runs,
+      1,
+    );
+    assert.equal(
+      Object.keys(analysis.metrics.byPerspective).length,
+      5,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

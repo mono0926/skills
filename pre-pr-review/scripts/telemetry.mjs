@@ -11,6 +11,55 @@ const VALID_ESCAPE_SOURCES = new Set(["copilot", "human", "ci", "bugfix"]);
 const VALID_ESCAPE_PRE_MODES = new Set(["lite", "full", "none"]);
 const VALID_SEVERITIES = new Set(["critical", "important", "minor"]);
 
+const CANONICAL_PERSPECTIVE_ALIASES = new Map([
+  ["single", "Single Reviewer"],
+  ["single_reviewer", "Single Reviewer"],
+  ["lite", "Single Reviewer"],
+  ["lite_reviewer", "Single Reviewer"],
+  ["correctness", "Correctness & Edge Cases"],
+  ["correctness_edge_cases", "Correctness & Edge Cases"],
+  ["correctness_and_edge_cases", "Correctness & Edge Cases"],
+  ["edge_cases", "Correctness & Edge Cases"],
+  ["architecture", "Architecture & Project Rules"],
+  ["architecture_rules", "Architecture & Project Rules"],
+  ["architecture_and_rules", "Architecture & Project Rules"],
+  ["architecture_project_rules", "Architecture & Project Rules"],
+  ["architecture_and_project_rules", "Architecture & Project Rules"],
+  ["project_rules", "Architecture & Project Rules"],
+  ["tests", "Tests & Verification"],
+  ["test", "Tests & Verification"],
+  ["testing", "Tests & Verification"],
+  ["tests_verification", "Tests & Verification"],
+  ["tests_and_verification", "Tests & Verification"],
+  ["verification", "Tests & Verification"],
+  ["security", "Security, Data Integrity & Performance"],
+  ["security_data_integrity", "Security, Data Integrity & Performance"],
+  ["security_and_data_integrity", "Security, Data Integrity & Performance"],
+  [
+    "security_data_integrity_performance",
+    "Security, Data Integrity & Performance",
+  ],
+  [
+    "security_data_integrity_and_performance",
+    "Security, Data Integrity & Performance",
+  ],
+  ["security_performance", "Security, Data Integrity & Performance"],
+  ["data_integrity", "Security, Data Integrity & Performance"],
+]);
+
+function canonicalizePerspectiveName(name) {
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  if (!trimmed) {
+    return "unknown";
+  }
+  const key = trimmed
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return CANONICAL_PERSPECTIVE_ALIASES.get(key) ?? trimmed;
+}
+
 const ABS_PATH_PATTERNS = [
   /\/Users\/[^\s"'`<>|]+/g,
   /\/home\/[^\s"'`<>|]+/g,
@@ -180,7 +229,9 @@ function validateAndBuildReview(raw) {
     if (!p || typeof p !== "object" || Array.isArray(p)) {
       throw new Error(`Invalid perspectives[${idx}]: expected object`);
     }
-    const name = assertNonEmptyString(p.name, `perspectives[${idx}].name`);
+    const name = canonicalizePerspectiveName(
+      assertNonEmptyString(p.name, `perspectives[${idx}].name`),
+    );
     const found = normalizeSeverityCounts(
       p.found,
       `perspectives[${idx}].found`,
@@ -812,7 +863,7 @@ function aggregateRecords(records) {
     modelEntry.reviews += 1;
 
     for (const p of r.perspectives || []) {
-      const pName = p.name || "unknown";
+      const pName = canonicalizePerspectiveName(p.name || "unknown");
       if (!perspectiveMap.has(pName)) {
         perspectiveMap.set(pName, {
           runs: 0,
