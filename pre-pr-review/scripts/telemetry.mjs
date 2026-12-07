@@ -16,31 +16,25 @@ const CANONICAL_PERSPECTIVE_ALIASES = new Map([
   ["single_reviewer", "Single Reviewer"],
   ["lite", "Single Reviewer"],
   ["lite_reviewer", "Single Reviewer"],
+  ["pre_pr_code_reviewer", "Single Reviewer"],
   ["correctness", "Correctness & Edge Cases"],
   ["correctness_edge_cases", "Correctness & Edge Cases"],
-  ["correctness_and_edge_cases", "Correctness & Edge Cases"],
   ["edge_cases", "Correctness & Edge Cases"],
   ["architecture", "Architecture & Project Rules"],
   ["architecture_rules", "Architecture & Project Rules"],
-  ["architecture_and_rules", "Architecture & Project Rules"],
   ["architecture_project_rules", "Architecture & Project Rules"],
-  ["architecture_and_project_rules", "Architecture & Project Rules"],
   ["project_rules", "Architecture & Project Rules"],
   ["tests", "Tests & Verification"],
   ["test", "Tests & Verification"],
   ["testing", "Tests & Verification"],
   ["tests_verification", "Tests & Verification"],
-  ["tests_and_verification", "Tests & Verification"],
+  ["test_verification", "Tests & Verification"],
+  ["testing_verification", "Tests & Verification"],
   ["verification", "Tests & Verification"],
   ["security", "Security, Data Integrity & Performance"],
   ["security_data_integrity", "Security, Data Integrity & Performance"],
-  ["security_and_data_integrity", "Security, Data Integrity & Performance"],
   [
     "security_data_integrity_performance",
-    "Security, Data Integrity & Performance",
-  ],
-  [
-    "security_data_integrity_and_performance",
     "Security, Data Integrity & Performance",
   ],
   ["security_performance", "Security, Data Integrity & Performance"],
@@ -54,9 +48,9 @@ function canonicalizePerspectiveName(name) {
   }
   const key = trimmed
     .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0 && token !== "and")
+    .join("_");
   return CANONICAL_PERSPECTIVE_ALIASES.get(key) ?? trimmed;
 }
 
@@ -225,7 +219,9 @@ function validateAndBuildReview(raw) {
   if (!Array.isArray(raw.perspectives) || raw.perspectives.length === 0) {
     throw new Error("Invalid field 'perspectives': expected non-empty array");
   }
-  const perspectives = raw.perspectives.map((p, idx) => {
+  const mergedPerspectives = new Map();
+  for (let idx = 0; idx < raw.perspectives.length; idx += 1) {
+    const p = raw.perspectives[idx];
     if (!p || typeof p !== "object" || Array.isArray(p)) {
       throw new Error(`Invalid perspectives[${idx}]: expected object`);
     }
@@ -248,14 +244,33 @@ function validateAndBuildReview(raw) {
       p.dismissReasons,
       `perspectives[${idx}].dismissReasons`,
     );
-    return {
-      name,
-      found,
-      fixed,
-      dismissed,
-      ...(dismissReasons ? { dismissReasons } : {}),
-    };
-  });
+    if (!mergedPerspectives.has(name)) {
+      mergedPerspectives.set(name, {
+        name,
+        found,
+        fixed,
+        dismissed,
+        ...(dismissReasons ? { dismissReasons } : {}),
+      });
+    } else {
+      const existing = mergedPerspectives.get(name);
+      for (const sev of ["critical", "important", "minor"]) {
+        existing.found[sev] += found[sev];
+        existing.fixed[sev] += fixed[sev];
+        existing.dismissed[sev] += dismissed[sev];
+      }
+      if (dismissReasons) {
+        if (!existing.dismissReasons) {
+          existing.dismissReasons = { ...dismissReasons };
+        } else {
+          for (const rk of Object.keys(dismissReasons)) {
+            existing.dismissReasons[rk] += dismissReasons[rk];
+          }
+        }
+      }
+    }
+  }
+  const perspectives = [...mergedPerspectives.values()];
 
   const record = {
     schemaVersion: 1,
@@ -862,8 +877,9 @@ function aggregateRecords(records) {
     const modelEntry = modelMap.get(modelKey);
     modelEntry.reviews += 1;
 
+    const seenPerspectives = new Set();
     for (const p of r.perspectives || []) {
-      const pName = canonicalizePerspectiveName(p.name || "unknown");
+      const pName = canonicalizePerspectiveName(p.name);
       if (!perspectiveMap.has(pName)) {
         perspectiveMap.set(pName, {
           runs: 0,
@@ -879,7 +895,10 @@ function aggregateRecords(records) {
         });
       }
       const pEntry = perspectiveMap.get(pName);
-      pEntry.runs += 1;
+      if (!seenPerspectives.has(pName)) {
+        pEntry.runs += 1;
+        seenPerspectives.add(pName);
+      }
       for (const sev of ["critical", "important", "minor"]) {
         pEntry.found[sev] += p.found?.[sev] ?? 0;
         pEntry.fixed[sev] += p.fixed?.[sev] ?? 0;

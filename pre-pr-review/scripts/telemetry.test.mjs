@@ -430,53 +430,81 @@ test("review stamps share repoKey across git worktrees and detect base_advanced_
 test("canonicalizes standard perspective aliases on record and analyze while preserving custom names", () => {
   const dir = makeTempDir();
   try {
-    // Seed a legacy record directly into telemetry.jsonl with unnormalized names
-    const legacyRecord = {
-      schemaVersion: 1,
-      type: "pre_pr_review",
-      timestamp: new Date().toISOString(),
-      repo: "sample-app",
-      mode: "full",
-      diffFiles: 8,
-      diffLines: 400,
-      rounds: 2,
-      authorModel: "model-a",
-      reviewerModel: "model-a",
-      verdict: "READY",
-      perspectives: [
-        {
-          name: "correctness_edge_cases",
-          found: { critical: 1, important: 1, minor: 0 },
-          fixed: { critical: 1, important: 1, minor: 0 },
-          dismissed: { critical: 0, important: 0, minor: 0 },
-        },
-        {
-          name: "Architecture & Rules",
-          found: { critical: 0, important: 1, minor: 1 },
-          fixed: { critical: 0, important: 1, minor: 0 },
-          dismissed: { critical: 0, important: 0, minor: 1 },
-        },
-        {
-          name: "security",
-          found: { critical: 0, important: 2, minor: 0 },
-          fixed: { critical: 0, important: 2, minor: 0 },
-          dismissed: { critical: 0, important: 0, minor: 0 },
-        },
-        {
-          name: "tests",
-          found: { critical: 0, important: 1, minor: 0 },
-          fixed: { critical: 0, important: 1, minor: 0 },
-          dismissed: { critical: 0, important: 0, minor: 0 },
-        },
-      ],
-    };
+    // Seed legacy records directly into telemetry.jsonl with unnormalized & colliding aliases
+    const legacyRecords = [
+      {
+        schemaVersion: 1,
+        type: "pre_pr_review",
+        timestamp: new Date().toISOString(),
+        repo: "sample-app",
+        mode: "full",
+        diffFiles: 8,
+        diffLines: 400,
+        rounds: 2,
+        authorModel: "model-a",
+        reviewerModel: "model-a",
+        verdict: "READY",
+        perspectives: [
+          {
+            name: "correctness_edge_cases",
+            found: { critical: 1, important: 1, minor: 0 },
+            fixed: { critical: 1, important: 1, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+          {
+            name: "Architecture & Rules",
+            found: { critical: 0, important: 1, minor: 1 },
+            fixed: { critical: 0, important: 1, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 1 },
+          },
+          {
+            // Colliding aliases in the same legacy review must count as 1 run
+            name: "security",
+            found: { critical: 0, important: 2, minor: 0 },
+            fixed: { critical: 0, important: 2, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+          {
+            name: "Security & Performance",
+            found: { critical: 0, important: 1, minor: 0 },
+            fixed: { critical: 0, important: 1, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+          {
+            name: "Test & Verification",
+            found: { critical: 0, important: 1, minor: 0 },
+            fixed: { critical: 0, important: 1, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+        ],
+      },
+      {
+        schemaVersion: 1,
+        type: "pre_pr_review",
+        timestamp: new Date().toISOString(),
+        repo: "sample-app",
+        mode: "lite",
+        diffFiles: 1,
+        diffLines: 20,
+        rounds: 1,
+        verdict: "READY",
+        perspectives: [
+          {
+            name: "Pre-PR Code Reviewer",
+            found: { critical: 0, important: 0, minor: 1 },
+            fixed: { critical: 0, important: 0, minor: 1 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+        ],
+      },
+    ];
     fs.writeFileSync(
       path.join(dir, "telemetry.jsonl"),
-      `${JSON.stringify(legacyRecord)}\n`,
+      `${legacyRecords.map((r) => JSON.stringify(r)).join("\n")}\n`,
       "utf8",
     );
 
-    // Record a new review with different aliases plus a custom perspective
+    // Record a new Full review with different aliases, colliding aliases, and custom perspectives
     const rec = runCli(
       [
         "record-review",
@@ -491,7 +519,7 @@ test("canonicalizes standard perspective aliases on record and analyze while pre
           verdict: "READY",
           perspectives: [
             {
-              name: "correctness",
+              name: "  correctness  ",
               found: { critical: 0, important: 2, minor: 0 },
               fixed: { critical: 0, important: 2, minor: 0 },
               dismissed: { critical: 0, important: 0, minor: 0 },
@@ -503,19 +531,58 @@ test("canonicalizes standard perspective aliases on record and analyze while pre
               dismissed: { critical: 0, important: 0, minor: 0 },
             },
             {
-              name: "Security & Data Integrity",
+              name: "Security & Data Integrity & Performance",
               found: { critical: 1, important: 0, minor: 0 },
               fixed: { critical: 1, important: 0, minor: 0 },
               dismissed: { critical: 0, important: 0, minor: 0 },
             },
             {
-              name: "tests_verification",
+              name: "data_integrity",
+              found: { critical: 0, important: 1, minor: 1 },
+              fixed: { critical: 0, important: 1, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 1 },
+              dismissReasons: { out_of_scope: 1 },
+            },
+            {
+              name: "Testing & Verification",
               found: { critical: 0, important: 2, minor: 0 },
               fixed: { critical: 0, important: 2, minor: 0 },
               dismissed: { critical: 0, important: 0, minor: 0 },
             },
             {
-              name: "Accessibility Audit",
+              name: "  Accessibility Audit  ",
+              found: { critical: 0, important: 1, minor: 0 },
+              fixed: { critical: 0, important: 1, minor: 0 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+            {
+              name: "アクセシビリティ監査",
+              found: { critical: 0, important: 0, minor: 1 },
+              fixed: { critical: 0, important: 0, minor: 1 },
+              dismissed: { critical: 0, important: 0, minor: 0 },
+            },
+          ],
+        }),
+      ],
+      dir,
+    );
+
+    // Record a new Lite review using another Single Reviewer alias
+    const liteRec = runCli(
+      [
+        "record-review",
+        "--no-stamp",
+        "--json",
+        JSON.stringify({
+          repo: "sample-app",
+          mode: "lite",
+          diffFiles: 2,
+          diffLines: 30,
+          rounds: 1,
+          verdict: "READY",
+          perspectives: [
+            {
+              name: "lite-reviewer",
               found: { critical: 0, important: 1, minor: 0 },
               fixed: { critical: 0, important: 1, minor: 0 },
               dismissed: { critical: 0, important: 0, minor: 0 },
@@ -534,35 +601,148 @@ test("canonicalizes standard perspective aliases on record and analyze while pre
         "Security, Data Integrity & Performance",
         "Tests & Verification",
         "Accessibility Audit",
+        "アクセシビリティ監査",
       ],
+    );
+    assert.deepEqual(
+      liteRec.record.perspectives.map((p) => p.name),
+      ["Single Reviewer"],
+    );
+
+    // Verify persisted JSONL lines directly (canonicalized & merged on write)
+    const persisted = fs
+      .readFileSync(path.join(dir, "telemetry.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const persistedFull = persisted[2];
+    const persistedSec = persistedFull.perspectives.find(
+      (p) => p.name === "Security, Data Integrity & Performance",
+    );
+    assert.deepEqual(persistedSec.found, { critical: 1, important: 1, minor: 1 });
+    assert.deepEqual(persistedSec.fixed, { critical: 1, important: 1, minor: 0 });
+    assert.deepEqual(persistedSec.dismissed, {
+      critical: 0,
+      important: 0,
+      minor: 1,
+    });
+    assert.equal(persistedSec.dismissReasons.out_of_scope, 1);
+    assert.equal(persisted[3].perspectives[0].name, "Single Reviewer");
+
+    const analysis = runCli(["analyze", "--json"], dir);
+    const bp = analysis.metrics.byPerspective;
+    assert.equal(Object.keys(bp).length, 7);
+
+    assert.equal(bp["Correctness & Edge Cases"].runs, 2);
+    assert.equal(bp["Correctness & Edge Cases"].foundTotal, 4);
+    assert.equal(bp["Correctness & Edge Cases"].fixedTotal, 4);
+    assert.equal(bp["Correctness & Edge Cases"].precision, 1);
+
+    assert.equal(bp["Architecture & Project Rules"].runs, 2);
+    assert.equal(bp["Architecture & Project Rules"].foundTotal, 3);
+    assert.equal(bp["Architecture & Project Rules"].fixedTotal, 2);
+    assert.equal(bp["Architecture & Project Rules"].dismissedTotal, 1);
+    assert.equal(bp["Architecture & Project Rules"].precision, 0.667);
+
+    // Colliding aliases in both legacy and recorded reviews count as 2 runs total
+    assert.equal(bp["Security, Data Integrity & Performance"].runs, 2);
+    assert.equal(bp["Security, Data Integrity & Performance"].foundTotal, 6);
+    assert.equal(bp["Security, Data Integrity & Performance"].fixedTotal, 5);
+    assert.equal(bp["Security, Data Integrity & Performance"].dismissedTotal, 1);
+    assert.equal(bp["Security, Data Integrity & Performance"].precision, 0.833);
+
+    assert.equal(bp["Tests & Verification"].runs, 2);
+    assert.equal(bp["Tests & Verification"].foundTotal, 3);
+    assert.equal(bp["Tests & Verification"].fixedTotal, 3);
+
+    assert.equal(bp["Single Reviewer"].runs, 2);
+    assert.equal(bp["Single Reviewer"].foundTotal, 2);
+    assert.equal(bp["Single Reviewer"].fixedTotal, 2);
+
+    assert.equal(bp["Accessibility Audit"].runs, 1);
+    assert.equal(bp["アクセシビリティ監査"].runs, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rejects invalid perspective names on record-review and falls back to unknown for malformed legacy records", () => {
+  const dir = makeTempDir();
+  try {
+    for (const badName of ["", "   ", 123, null]) {
+      assert.throws(() => {
+        runCli(
+          [
+            "record-review",
+            "--no-stamp",
+            "--json",
+            JSON.stringify({
+              repo: "sample-app",
+              mode: "lite",
+              diffFiles: 1,
+              diffLines: 10,
+              verdict: "READY",
+              perspectives: [
+                {
+                  name: badName,
+                  found: { critical: 0, important: 0, minor: 0 },
+                  fixed: { critical: 0, important: 0, minor: 0 },
+                  dismissed: { critical: 0, important: 0, minor: 0 },
+                },
+              ],
+            }),
+          ],
+          dir,
+        );
+      });
+    }
+
+    // Legacy JSONL with missing / whitespace / non-string perspective names
+    const legacyBroken = [
+      {
+        schemaVersion: 1,
+        type: "pre_pr_review",
+        timestamp: new Date().toISOString(),
+        repo: "sample-app",
+        mode: "lite",
+        diffFiles: 1,
+        diffLines: 5,
+        rounds: 1,
+        verdict: "READY",
+        perspectives: [
+          {
+            name: "   ",
+            found: { critical: 0, important: 1, minor: 0 },
+            fixed: { critical: 0, important: 1, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+          {
+            name: 123,
+            found: { critical: 0, important: 0, minor: 1 },
+            fixed: { critical: 0, important: 0, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 1 },
+          },
+          {
+            found: { critical: 1, important: 0, minor: 0 },
+            fixed: { critical: 1, important: 0, minor: 0 },
+            dismissed: { critical: 0, important: 0, minor: 0 },
+          },
+        ],
+      },
+    ];
+    fs.writeFileSync(
+      path.join(dir, "telemetry.jsonl"),
+      `${legacyBroken.map((r) => JSON.stringify(r)).join("\n")}\n`,
+      "utf8",
     );
 
     const analysis = runCli(["analyze", "--json"], dir);
-    assert.equal(
-      analysis.metrics.byPerspective["Correctness & Edge Cases"].runs,
-      2,
-    );
-    assert.equal(
-      analysis.metrics.byPerspective["Architecture & Project Rules"].runs,
-      2,
-    );
-    assert.equal(
-      analysis.metrics.byPerspective["Security, Data Integrity & Performance"]
-        .runs,
-      2,
-    );
-    assert.equal(
-      analysis.metrics.byPerspective["Tests & Verification"].runs,
-      2,
-    );
-    assert.equal(
-      analysis.metrics.byPerspective["Accessibility Audit"].runs,
-      1,
-    );
-    assert.equal(
-      Object.keys(analysis.metrics.byPerspective).length,
-      5,
-    );
+    const unknownStats = analysis.metrics.byPerspective.unknown;
+    assert.ok(unknownStats);
+    assert.equal(unknownStats.runs, 1);
+    assert.equal(unknownStats.foundTotal, 3);
+    assert.equal(unknownStats.fixedTotal, 2);
+    assert.equal(unknownStats.dismissedTotal, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
