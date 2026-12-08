@@ -18,7 +18,7 @@ description: トピックブランチを事前レビュー（pre-pr-review 未�
      - 上記以外（`no_stamp` / `verdict_not_ready` / `changed_since_review`）の場合: ドキュメントの誤字脱字修正や 1〜2 行の明白な設定微調整など極めて軽微な変更でない限り、`pre-pr-review` スキルを読み込んで実行し、`Critical` / `Important` な指摘を解消・再検証して `telemetry.mjs record-review`（スタンプ自動記録）を完了させてから次へ進みます。
    - **CI 検証方針**: リポジトリの公開状態を確認し、Public リポジトリでは CI 通過を確認、Private リポジトリでは GitHub Actions を待たずローカルの品質ゲート（format / analyze / lint / test 等）でワークフロー相当の検証を完了させます。
 2. **プルリクエスト（PR）の処理**:
-   - 未コミットの変更があれば適切な粒度でコミット・プッシュします。
+   - 未コミットの変更があれば適切な粒度でコミットし、PR ブランチをプッシュします（`pre-pr-review` で分割作成したレビュー前実装コミットと `fix(review): pre-pr-review Round N 指摘対応` コミットは `--amend` や事前のローカル squash で潰さずそのままプッシュし、PR の Commits タブに履歴を残した上で Step 3 の Squash merge に進みます）。
    - 関連する Issue がない場合は新規作成し、直近の未クローズのマイルストーン（およびリポジトリ規約のラベル）を紐づけます。
    - 関連する PR が存在しない場合は、変更内容（`git diff`）と `pre-pr-review` 結果サマリから適切なタイトル・説明を考案して新規作成し、Issue を紐づけます（`Closes #<Issue番号>`）。
    - PR が Draft 状態の場合は `Ready for review` に変更します。

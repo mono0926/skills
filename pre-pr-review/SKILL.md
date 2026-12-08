@@ -58,6 +58,13 @@ git status --short
 > [!NOTE]
 > 未コミット変更（ワーキングツリー／ステージ済み）も含めてレビューするため、差分取得の基準には `git diff "$BASE_SHA"`（`BASE_SHA` と現在の作業ツリーとの差分）または `BASE_SHA..HEAD_SHA` ＋ `git diff` を使用する。
 
+#### レビュー前コミットの作成（差分分離の標準運用）
+
+トピックブランチ（PR ブランチ）での作業時は、初回実装とプロジェクトの品質ゲートを通過した段階で、**`pre-pr-review` を起動する前に初回実装をローカルでコミット**します（この時点ではまだ `git push` せず、不要な CI 実行を避けます）。
+
+- **目的**: PR レビュー時や事後振り返りで、GitHub PR の `Commits` タブから「レビュー前の初回実装」と「`pre-pr-review` 各ラウンドの修正差分」を明確に見分けられるようにするためです。
+- **例外**: デフォルトブランチ直作業や、ユーザーから未コミット維持の指示がある場合は強制しません。
+
 #### モード自動判定
 
 | 条件 | 選択モード | 実行方式 |
@@ -109,9 +116,14 @@ git status --short
    - **Declined to judge**: レビュアーがスコープ外として判断保留した一覧に、見落としてはいけない仕様漏れがないか確認する。
 3. **修正と再レビュー**
    - 採用した指摘を修正し、プロジェクトの品質ゲート（format / analyze / lint / test 等）を必ず再実行してグリーンを確認する。
+   - トピックブランチでの作業時は、各ラウンドの品質ゲート通過後に **そのラウンドの修正を独立したローカルコミットとして積む**（まだ `git push` はしない）：
+     - コミット件名例: `fix(review): pre-pr-review Round 1 指摘対応`（Round 2 なら `Round 2`）
+     - コミット本文: どの指摘にどう対応したかを簡潔な箇条書き（`指摘内容 → 対応内容`）で残す。
+     - **禁止事項**: `git commit --amend` でレビュー前実装コミットへ潰さないこと。
    - `Critical` または `Important` を 1 件でも修正した場合は、**再レビューを 1 回** 回す：
      - Lite モード: 同じサブエージェントへ `send_message` で修正後の差分（または再確認対象）を送り、指摘解消と新規バグ有無を確認する。
      - Full モード: 修正が関係する観点のエージェントのみ再確認する。
+     - 再レビューでも `git diff "$BASE_SHA"` でブランチ全体の整合性を確認しつつ、必要に応じて最新ラウンドの差分（`git show HEAD`）も参照させる。
    - 修正ループは **初回レビュー＋再レビュー最大 2 回（計最大 3 ラウンド）** で打ち切り、判断が割れる点や残存リスクがあればユーザーへ明確に報告する。
 
 ---
@@ -164,3 +176,8 @@ node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review -
 - **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクし、スタンプログにはリポジトリ共通ディレクトリの SHA-256 ハッシュのみを保持します）。
 - **レビュー済み状態の確認**: 現在の作業ツリー・最新コミットまで `pre-pr-review` が完了しているか機械判定するには `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs check-status --json` を実行します（未コミット状態で `READY` を記録した直後にそのままコミットした場合も `reviewed: true` を維持します）。
 - **効果集計・自動最適化**: 蓄積ログの集計には `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs analyze --since-last-opt --json` を使用し、採用率の低い観点の剪定・すり抜けカテゴリの昇格・Lite/Full 閾値調整・モデル世代変化への追従を継続的に行う。
+
+#### プッシュと Squash merge との連携
+
+- 最終ラウンドの修正コミットを積んだクリーンな `HEAD` に対して `telemetry.mjs record-review` を実行すると、`treeOid` が最新コミットと完全一致して `check-status` が `reviewed: true`（`tree_exact_match`）を返します。全ラウンド完了後に **まとめて 1 回だけ `git push`** してください（不要な途中 CI 実行を抑えられます）。
+- `/merge` 実行時は **Squash and merge** を使用するため、`main` ブランチの履歴は「1 PR = 1 コミット」のまま綺麗に保たれつつ、GitHub PR の `Commits` タブにはレビュー前実装コミットと各ラウンドの `fix(review): pre-pr-review Round N 指摘対応` コミットが恒久的に残ります。
