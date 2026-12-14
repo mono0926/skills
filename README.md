@@ -8,6 +8,7 @@
 - [dart-pub-upgrade](dart-pub-upgrade/SKILL.md): Dart/Flutterパッケージのメジャーバージョン一括アップグレード・自動修復・CHANGELOG要約・PR起票スキル
 - [flutter-golden-test](flutter-golden-test/SKILL.md): Flutterにおける決定論的なGolden UI Test（alchemist）の導入・運用ガイド
 - [google-colab-gpu](google-colab-gpu/SKILL.md): Google Colab（公式 `colab` CLI / ホスト型 MCP / 24h バックグラウンド実行）への GPU オフロード判断・GPU選定・CU保護ガイド
+- [lean-spec-check](lean-spec-check/SKILL.md): 仕様書・権限ポリシー・状態遷移・運用ルール間の矛盾や抜け穴（Spec Gap）を軽量 Lean 4 モデルと改ざん防止ゲート（標準3公理＋カーネル再検査）で機械検出し、反例定理・Vacuity Check・外側前提付きで GAPS.md へまとめるスポット検証スキル
 - [macos-local-ai](macos-local-ai/SKILL.md): macOSネイティブAPI・オンデバイスAI（Vision / SpeechAnalyzer / Translation / FoundationModels / 標準CLI）を品質劣化ゼロの領域で活用するオフロードスキル
 - [marionette-regression-testing](marionette-regression-testing/SKILL.md): Marionette MCP と Dart VM Service を用いた Flutter アプリ（macOS / Chrome）の E2E 回帰テスト・CRUD 検証・ログ完全監視スキル
 - [melos-manager](melos-manager/SKILL.md): Dart/Flutterのモノレポ管理ツール「Melos」の操作支援スキル
