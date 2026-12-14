@@ -751,7 +751,7 @@ test("rejects invalid perspective names on record-review and falls back to unkno
 test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresholds", () => {
   const dir = makeTempDir();
   try {
-    const recordLite = (diffFiles, diffLines) =>
+    const recordReview = (mode, diffFiles, diffLines) =>
       runCli(
         [
           "record-review",
@@ -759,14 +759,17 @@ test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresh
           "--json",
           JSON.stringify({
             repo: "sample-app",
-            mode: "lite",
+            mode,
             diffFiles,
             diffLines,
             rounds: 1,
             verdict: "READY",
             perspectives: [
               {
-                name: "Single Reviewer",
+                name:
+                  mode === "lite"
+                    ? "Single Reviewer"
+                    : "Correctness & Edge Cases",
                 found: { critical: 0, important: 1, minor: 0 },
                 fixed: { critical: 0, important: 1, minor: 0 },
                 dismissed: { critical: 0, important: 0, minor: 0 },
@@ -777,9 +780,10 @@ test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresh
         dir,
       );
 
-    // At upper boundary of Lite (3 files, 149 lines) + 1 over-threshold run -> no signal yet
-    recordLite(3, 149);
-    recordLite(4, 120);
+    // At upper boundary of Lite (3 files, 149 lines) + 1 over-threshold Lite + 1 large Full -> no signal yet
+    recordReview("lite", 3, 149);
+    recordReview("lite", 4, 120);
+    recordReview("full", 10, 500);
 
     const beforeSignal = runCli(["analyze", "--json"], dir);
     assert.equal(
@@ -789,8 +793,8 @@ test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresh
       false,
     );
 
-    // Second over-threshold Lite review (>=150 lines) triggers lite_threshold_drift
-    recordLite(2, 150);
+    // Second over-threshold Lite review (>=150 lines) triggers lite_threshold_drift without Full pollution
+    recordReview("lite", 2, 150);
 
     const afterSignal = runCli(["analyze", "--json"], dir);
     const drift = afterSignal.recommendations.thresholdSignals.find(
