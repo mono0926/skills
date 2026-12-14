@@ -747,3 +747,64 @@ test("rejects invalid perspective names on record-review and falls back to unkno
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresholds", () => {
+  const dir = makeTempDir();
+  try {
+    const recordReview = (mode, diffFiles, diffLines) =>
+      runCli(
+        [
+          "record-review",
+          "--no-stamp",
+          "--json",
+          JSON.stringify({
+            repo: "sample-app",
+            mode,
+            diffFiles,
+            diffLines,
+            rounds: 1,
+            verdict: "READY",
+            perspectives: [
+              {
+                name:
+                  mode === "lite"
+                    ? "Single Reviewer"
+                    : "Correctness & Edge Cases",
+                found: { critical: 0, important: 1, minor: 0 },
+                fixed: { critical: 0, important: 1, minor: 0 },
+                dismissed: { critical: 0, important: 0, minor: 0 },
+              },
+            ],
+          }),
+        ],
+        dir,
+      );
+
+    // At upper boundary of Lite (3 files, 149 lines) + 1 over-threshold Lite + 1 large Full -> no signal yet
+    recordReview("lite", 3, 149);
+    recordReview("lite", 4, 120);
+    recordReview("full", 10, 500);
+
+    const beforeSignal = runCli(["analyze", "--json"], dir);
+    assert.equal(
+      beforeSignal.recommendations.thresholdSignals.some(
+        (s) => s.signal === "lite_threshold_drift",
+      ),
+      false,
+    );
+
+    // Second over-threshold Lite review (>=150 lines) triggers lite_threshold_drift without Full pollution
+    recordReview("lite", 2, 150);
+
+    const afterSignal = runCli(["analyze", "--json"], dir);
+    const drift = afterSignal.recommendations.thresholdSignals.find(
+      (s) => s.signal === "lite_threshold_drift",
+    );
+    assert.ok(drift);
+    assert.equal(drift.count, 2);
+    assert.equal(drift.liteRuns, 3);
+    assert.equal(drift.maxDiffLines, 150);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

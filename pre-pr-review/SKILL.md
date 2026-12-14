@@ -72,7 +72,7 @@ git status --short
 | 変更ファイル **1〜3 件** かつ 変更行数 **150 行未満** かつ 重要基盤・セキュリティ・DB/認証変更なし | **Lite モード** | 単体の Read-Only サブエージェント（`invoke_subagent(TypeName="research")`） |
 | 変更ファイル **4 件以上**、または **150 行以上**、または DB・スキーマ・認証・権限・セキュリティ・非同期状態管理・重要基盤変更を含む | **Full モード** | `run_workflow` による多観点並列レビュー |
 
-- `run_workflow` が利用できない環境では、必要観点分の `invoke_subagent(TypeName="research")` を並列起動して Full モードを代替する。
+- **Full 条件からのダウングレード禁止**: 4 ファイル以上・150 行以上・高リスク領域変更のいずれかに該当する場合は、単体サブエージェントの Lite モードで妥協しない。`run_workflow` が利用できない・失敗した環境では、必要観点分（3〜4 観点）の `invoke_subagent(TypeName="research")` を並列起動して Full モード相当の多観点精査を維持する。
 
 ---
 

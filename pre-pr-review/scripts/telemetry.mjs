@@ -1106,6 +1106,27 @@ function buildRecommendations(targetAgg, targetRecords) {
     });
   }
 
+  const liteThresholdDrift = targetRecords.filter(
+    (r) =>
+      r.type === "pre_pr_review" &&
+      r.mode === "lite" &&
+      ((r.diffFiles ?? 0) >= 4 || (r.diffLines ?? 0) >= 150),
+  );
+  if (liteThresholdDrift.length >= 2) {
+    const maxDiffLines = liteThresholdDrift.reduce(
+      (max, r) => Math.max(max, r.diffLines ?? 0),
+      0,
+    );
+    thresholdSignals.push({
+      signal: "lite_threshold_drift",
+      count: liteThresholdDrift.length,
+      liteRuns: liteStats?.runs ?? liteThresholdDrift.length,
+      maxDiffLines,
+      suggestion:
+        "Multiple Lite reviews exceeded Full mode thresholds (>=4 files or >=150 lines). Enforce Full mode (or parallel research subagents when run_workflow is unavailable).",
+    });
+  }
+
   return { pruneCandidates, promoteCandidates, thresholdSignals };
 }
 
