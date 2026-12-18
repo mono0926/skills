@@ -27,4 +27,11 @@ description: トピックブランチを事前レビュー（pre-pr-review 未�
 4. **ローカルのクリーンアップ**:
    - `main`（またはデフォルトブランチ）に切り替えて最新状態（`git pull --ff-only`）にし、マージしたローカルのトピックブランチを削除します。
      - *※ Squash merge によるコミットハッシュの不一致で `git branch -d` が警告エラーになった場合は、リモートでマージ完了していることを確認した上で `-D` で強制削除してください。*
-   - *※ Git worktree 内で作業しており別 worktree が `main` をチェックアウト中の場合は、現 worktree を `git fetch origin --prune && git checkout --detach origin/main` へ移動してトピックブランチを `-D` 削除し、メイン worktree がクリーンであれば `git -C <main-worktree> pull --ff-only` で最新化します。*
+   - **Git worktree 内で作業しており別 worktree が `main` をチェックアウト中の場合**:
+     1. 現 worktree を `git fetch origin --prune && git checkout --detach origin/main` へ移動し、マージ済みトピックブランチを `-D` で削除します。
+     2. メイン worktree の `main` を以下のルールで最新化します（IDE・ビルドツールの自動生成ノイズ等で `main` の追従が止まり続けないようにします）:
+        - **クリーンな場合**: そのまま `git -C <main-worktree> pull --ff-only` を実行します。
+        - **IDE・ビルドツール等の自動生成ノイズ差分のみの場合**: `git -C <main-worktree> diff`（および必要に応じて `origin/main` との差分）を確認し、`Package.resolved`・`*.xcworkspacedata`・`xcuserdata/`・`Podfile.lock`・`GeneratedPluginRegistrant.*`・`.flutter-plugins*` 等、明らかにユーザーの手動編集ではない自動生成差分のみであれば `git -C <main-worktree> restore -- <files>` で破棄してから `git -C <main-worktree> pull --ff-only` を実行します。
+        - **手動編集の可能性がある、または判断が微妙な未コミット変更がある場合**: 破棄せず `git -C <main-worktree> stash push -u -m "auto-stash before merge sync (<branch>)"` で一時退避してから `git -C <main-worktree> pull --ff-only` を実行し、完了後に `git -C <main-worktree> stash pop` で復元を試みます。
+          - `stash pop` がコンフリクト等で失敗した場合は、`git -C <main-worktree> reset --merge` でメイン worktree をクリーンな最新 `main` に戻し（stash エントリは保持されます）、退避が残っている旨と内容を完了報告に記載します。
+        - **ローカル `main` に未プッシュコミットがあり `--ff-only` が失敗した場合**: 無理にリセットせず最新化を中止してユーザーへ報告します。
