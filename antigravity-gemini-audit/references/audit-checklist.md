@@ -9,7 +9,7 @@
 | 対象 | 代表パス（設定基盤により `~/.gemini/config` と `~/.gemini/sync-config` 等がシンボリックリンク接続される場合あり） | 確認ポイント |
 | :--- | :--- | :--- |
 | グローバル指示 | `~/.gemini/GEMINI.md`（リンク元含む） | **24KB 未満**・全ルール合算 20,000 トークン予算意識 |
-| CLI 設定 | `~/.gemini/antigravity-cli/settings.json` | 推奨モデルの最新化・JSON 妥当性 |
+| CLI 設定 | `~/.gemini/antigravity-cli/settings.json` | `agy models` の現行表示ラベルと一致しているか（旧 `"Gemini 4 ..."` ラベルや旧世代モデルが残っていないか）・JSON 妥当性 |
 | ホスト設定 | `~/.gemini/config/config.json` | 重複/未認証プラグイン無効化・`globalPermissionGrants` 重複・旧サーバー名整理 |
 | MCP 設定 | `~/.gemini/config/mcp_config.json` | 平文トークン排除・未使用重いサーバー `"disabled": true`・重複ツール `disabledTools` |
 | スキル一覧 | `~/.gemini/config/skills/`（`skills_sync` 管理下） | インデックス合算 **20,000 トークン予算**を意識し常時ロードをスリム化 |
@@ -81,10 +81,13 @@ PY
 ## 4. Gemini API / Dotprompt / Remote Config チェック項目
 
 1. **設定・パラメータの最新化**:
-   - 現行世代モデルでは旧世代の思考予算パラメータ（`thinkingBudget` 等）ではなく、公式最新の思考制御（例: `thinkingConfig.thinkingLevel`）を使用する。
+   - `latest-model.md` / `deprecations.md` と照合し、廃止・自動転送モデル（例: `gemini-4-argon`, `gemini-2.5-*` 等）が残っていないか確認する。
+   - 現行世代モデルでは旧世代の思考予算パラメータ（`thinkingBudget` 等）ではなく、公式最新の思考制御（`thinkingConfig.thinkingLevel`、Interactions API では `thinking_level`）を使用し、`minimal` を含むモデル別対応レベルと `thinkingBudget` 排除を確認する。
    - 非推奨となったサンプリングパラメータ（例: `temperature` / `top_p` / `top_k`）や prefilled model turn が残っていないか確認する（既存コード・テストに互換フィールドがある場合は最新の仕様通り未送信＝`null` を維持するテストへ更新する）。
+   - モデル世代更新に伴う既定挙動・移行上の破壊的変更（例: 動画の `processing: "auto"` 既定化、PDF の `page_image` のみ既定送信、Decisions API の閾値再較正など）を確認する。
 2. **暗黙コンテキストキャッシュ向けプロンプト構造**:
    - `thinkingLevel` → `tools` → `system` → `user` の順にプレフィックスがシリアライズされるため、長い共通ルール・出力フォーマット規約・カテゴリ定義等は `{{role "system"}}` 先頭に固定配置し、動的変数・画像（`{{media ...}}`）・可変 JSON は `{{role "user"}}` 末尾へ配置する。
+   - 明示キャッシュ非対応モデルで `cachedContents` / `caches.create` が残っていないか確認し、キャッシュ書込課金・TTL 仕様変更（オプトアウト可否含む）も合わせて点検する。
 3. **意図的な旧モデル維持箇所の保護**:
    - CLI ツールの `enum` 制限やランタイム SDK バージョン制約（例: `arb_translate` の固定モデルリスト、Cloud Build ランタイムの Dart SDK 上限、軽量画像モデルの用途別選定）により意図的に旧版を残す場合は、該当箇所の直上に理由コメントを明記する。
 4. **Remote Config ライブドリフト検証（デプロイ前必須）**:

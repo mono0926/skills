@@ -172,7 +172,7 @@ node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs record-review -
 
 - **標準観点名とモデル識別子の統一**:
   - `perspectives[].name` は集計分散を防ぐため、標準観点名を使用する（Lite: `"Single Reviewer"`、Full: `"Correctness & Edge Cases"` / `"Architecture & Project Rules"` / `"Tests & Verification"` / `"Security, Data Integrity & Performance"`。既知エイリアスはスクリプト側でも自動正規化される）。
-  - `authorModel` / `reviewerModel` にはサブエージェント名ではなくモデル識別子（小文字ケバブケース推奨、例: `gemini-4-neon-medium`。不明な場合のみ `"unknown"`）を記録する。
+  - `authorModel` / `reviewerModel` にはサブエージェント名ではなく `agy models` 準拠のモデル識別子（小文字ケバブケース推奨、例: `gemini-4-neon-medium` / `gemini-helium-high` / `gemini-4-carbon-medium`。不明な場合のみ `"unknown"`）を記録する。
   - `dismissed` が 1 件以上ある観点には、可能な限り `dismissReasons`（`false_positive` / `nitpick` / `out_of_scope` / `intentional_design`）を併記する。
 - **機密・PII 禁止**: `repo` はベース名のみ、`notes` には個人情報・実コード片・ローカル絶対パスを含めないこと（スクリプト側でも検出時はマスクし、スタンプログにはリポジトリ共通ディレクトリの SHA-256 ハッシュのみを保持します）。
 - **レビュー済み状態の確認**: 現在の作業ツリー・最新コミットまで `pre-pr-review` が完了しているか機械判定するには `node ~/.gemini/config/skills/pre-pr-review/scripts/telemetry.mjs check-status --json` を実行します（未コミット状態で `READY` を記録した直後にそのままコミットした場合も `reviewed: true` を維持します）。

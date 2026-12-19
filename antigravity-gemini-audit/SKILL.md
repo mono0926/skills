@@ -55,10 +55,10 @@ Antigravity（App / `agy` CLI）・`skills-sync`・各リポジトリの `.agent
 変更設計に入る前に、以下の最新仕様を確認する（補助メモや取得結果は `~/.agents/tmp/` に置き、Phase 5 で削除する）。
 
 1. **Antigravity 最新仕様**:
-   - `agy-customizations`（`docs/{rules,skills,mcp_servers,plugins,json_configs}.md`）と `antigravity-guide` を参照し、`.agents/` 標準、1 ファイル上限（24KB）、ルール/カスタマイズ別枠予算（各 20,000 トークン）、`mcp_config.json` 配置、フック・プラグイン構文の最新を確認する。
+   - `agy-customizations`（`docs/{rules,skills,mcp_servers,plugins,json_configs}.md`）と `antigravity-guide` に加え、公式ライブドキュメント（`https://antigravity.google/docs/models.md`, `https://antigravity.google/api/releases.json`）を参照し、現行モデル ID / 表示ラベル、Orchestrator の Planner / Executor 対応モデル、思考レベル一覧、`.agents/` 標準、1 ファイル上限（24KB）、ルール/カスタマイズ別枠予算（各 20,000 トークン）、`mcp_config.json` 配置、フック・プラグイン構文の最新を確認する。
    - `agy --version` が最新より古い場合は更新可否（`agy update`）と変更点を確認する。
 2. **Gemini API / Firebase AI Logic 最新仕様**:
-   - `gemini_search_docs`（利用不可時は公式 `.md` ドキュメント取得または `search_web`）で、現行世代の汎用 / 最上位 / 軽量 / 画像モデルの推奨 ID、思考パラメータ（`thinkingConfig.thinkingLevel` 等）と廃止・非推奨パラメータ（例: `thinkingBudget` や一部モデルの `temperature` / `top_p` / `top_k`・prefilled model turn 禁止）、暗黙コンテキストキャッシュのシリアライズ順と最小トークン条件を確認する。
+   - `gemini_search_docs`（利用不可時は公式 `.md` ドキュメント `https://aistudio.google.com/docs/latest-model.md`, `deprecations.md`, `caching.md` の取得または `search_web`）で、現行世代の汎用 / 最上位 / 軽量 / 画像（Nano Banana 系）/ 判定（Decisions API）/ 音声・動画モデルの推奨 ID と廃止・自動転送モデル、思考レベル（`minimal`〜`xhigh` 等）と廃止・非推奨パラメータ（例: `thinkingBudget` や一部モデルの `temperature` / `top_p` / `top_k`・prefilled model turn 禁止）、暗黙コンテキストキャッシュのシリアライズ順・最小トークン条件・課金/TTL ルール変更、動画/PDF の既定処理仕様変更を確認する。
 3. **周辺スタック（Flutter / Dart / Node / Firebase）最新仕様**:
    - Flutter / Dart バージョン、ネイティブ analyzer `plugins:` 構文（旧 `custom_lint` 比較）、Web ビルドフラグ（例: `--wasm --web-content-hash --no-deprecated-js-interop`）、Node LTS バージョンを確認する。
 
@@ -69,11 +69,11 @@ Antigravity（App / `agy` CLI）・`skills-sync`・各リポジトリの `.agent
 詳細コマンド・パターンは [references/audit-checklist.md](references/audit-checklist.md) を参照しつつ、以下の 5 軸でギャップを洗い出す。
 
 ### 軸 A: グローバル Antigravity・CLI・MCP・`GEMINI.md`
-- `agy` バージョンと `~/.gemini/antigravity-cli/settings.json` の既定モデルが現行世代に沿っているか。
+- `agy` バージョン、`~/.gemini/antigravity-cli/settings.json` の `"model"` が `agy models` の現行表示ラベルかつ現行世代と一致しているか、および Antigravity App の Orchestrator 設定（Planner / Executor）を確認する。
 - `~/.gemini/config/config.json` に重複機能プラグイン（組み込みツールと機能重複するもの）や未認証・未使用プラグインが有効のまま残っていないか。
 - `userSettings.globalPermissionGrants.allow` に重複・廃止サーバー名・消滅済み作業ブランチ専用ルールが溜まっていないか。
 - `~/.gemini/config/mcp_config.json`（および同期元リポジトリがあればその本体・`setup.sh`）に、無効化済みサーバーの残骸・平文トークン/シークレット・普段使わない重い MCP・組み込みツールと重複する `disabledTools` 対象が残っていないか。
-- `GEMINI.md` が 24KB（かつトークン予算内）に収まり、古いモデル名や廃止構文を推奨していないか。
+- `GEMINI.md` が 24KB（かつトークン予算内）に収まり、`/swarm`・バトンタッチ・API モデル選定に廃止モデル（例: `gemini-4-argon` 等）・旧表示ラベル・廃止構文が残っていないか。
 
 ### 軸 B: Skills & `skills-sync` 予算最適化
 - スキル定義 YAML にインデント不備や構文エラーがないか。
