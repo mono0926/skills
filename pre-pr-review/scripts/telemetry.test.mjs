@@ -781,9 +781,15 @@ test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresh
       );
 
     // At upper boundary of Lite (3 files, 149 lines) + 1 over-threshold Lite + 1 large Full -> no signal yet
-    recordReview("lite", 3, 149);
-    recordReview("lite", 4, 120);
-    recordReview("full", 10, 500);
+    const withinLite = recordReview("lite", 3, 149);
+    assert.equal(withinLite.warnings, undefined);
+
+    const overFilesLite = recordReview("lite", 4, 120);
+    assert.equal(overFilesLite.warnings?.length, 1);
+    assert.match(overFilesLite.warnings[0], /lite_threshold_drift/);
+
+    const largeFull = recordReview("full", 10, 500);
+    assert.equal(largeFull.warnings, undefined);
 
     const beforeSignal = runCli(["analyze", "--json"], dir);
     assert.equal(
@@ -794,7 +800,9 @@ test("detects lite_threshold_drift only when >=2 Lite reviews exceed Full thresh
     );
 
     // Second over-threshold Lite review (>=150 lines) triggers lite_threshold_drift without Full pollution
-    recordReview("lite", 2, 150);
+    const overLinesLite = recordReview("lite", 2, 150);
+    assert.equal(overLinesLite.warnings?.length, 1);
+    assert.match(overLinesLite.warnings[0], /lite_threshold_drift/);
 
     const afterSignal = runCli(["analyze", "--json"], dir);
     const drift = afterSignal.recommendations.thresholdSignals.find(

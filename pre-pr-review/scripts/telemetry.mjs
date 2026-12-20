@@ -10,6 +10,16 @@ const VALID_VERDICTS = new Set(["READY", "FIX_REQUIRED"]);
 const VALID_ESCAPE_SOURCES = new Set(["copilot", "human", "ci", "bugfix"]);
 const VALID_ESCAPE_PRE_MODES = new Set(["lite", "full", "none"]);
 const VALID_SEVERITIES = new Set(["critical", "important", "minor"]);
+const LITE_MAX_DIFF_FILES = 3;
+const LITE_MAX_DIFF_LINES = 149;
+
+function isLiteThresholdExceeded(record) {
+  return (
+    record?.mode === "lite" &&
+    ((record.diffFiles ?? 0) > LITE_MAX_DIFF_FILES ||
+      (record.diffLines ?? 0) > LITE_MAX_DIFF_LINES)
+  );
+}
 
 const CANONICAL_PERSPECTIVE_ALIASES = new Map([
   ["single", "Single Reviewer"],
@@ -1107,10 +1117,7 @@ function buildRecommendations(targetAgg, targetRecords) {
   }
 
   const liteThresholdDrift = targetRecords.filter(
-    (r) =>
-      r.type === "pre_pr_review" &&
-      r.mode === "lite" &&
-      ((r.diffFiles ?? 0) >= 4 || (r.diffLines ?? 0) >= 150),
+    (r) => r.type === "pre_pr_review" && isLiteThresholdExceeded(r),
   );
   if (liteThresholdDrift.length >= 2) {
     const maxDiffLines = liteThresholdDrift.reduce(
@@ -1284,7 +1291,21 @@ function main() {
             verdict: record.verdict,
             timestamp: record.timestamp,
           });
-    console.log(JSON.stringify({ ok: true, file, record, stamp }));
+    const warnings = [];
+    if (isLiteThresholdExceeded(record)) {
+      const msg = `lite_threshold_drift: mode='lite' recorded with diffFiles=${record.diffFiles}, diffLines=${record.diffLines} (Full mode threshold: >=4 files or >=150 lines). Use Full mode (or parallel research subagents) instead.`;
+      warnings.push(msg);
+      console.error(`[telemetry] Warning: ${msg}`);
+    }
+    console.log(
+      JSON.stringify({
+        ok: true,
+        file,
+        record,
+        stamp,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      }),
+    );
     return;
   }
 
