@@ -1130,7 +1130,7 @@ function buildRecommendations(targetAgg, targetRecords) {
       liteRuns: liteStats?.runs ?? liteThresholdDrift.length,
       maxDiffLines,
       suggestion:
-        "Multiple Lite reviews exceeded Full mode thresholds (>=4 files or >=150 lines). Enforce Full mode (or parallel research subagents when run_workflow is unavailable).",
+        `Multiple Lite reviews exceeded Full mode thresholds (>=${LITE_MAX_DIFF_FILES + 1} files or >=${LITE_MAX_DIFF_LINES + 1} lines). Enforce Full mode (or parallel research subagents when run_workflow is unavailable).`,
     });
   }
 
@@ -1293,7 +1293,7 @@ function main() {
           });
     const warnings = [];
     if (isLiteThresholdExceeded(record)) {
-      const msg = `lite_threshold_drift: mode='lite' recorded with diffFiles=${record.diffFiles}, diffLines=${record.diffLines} (Full mode threshold: >=4 files or >=150 lines). Use Full mode (or parallel research subagents) instead.`;
+      const msg = `lite_threshold_drift: mode='lite' recorded with diffFiles=${record.diffFiles}, diffLines=${record.diffLines} (Full mode threshold: >=${LITE_MAX_DIFF_FILES + 1} files or >=${LITE_MAX_DIFF_LINES + 1} lines). Use Full mode (or parallel research subagents) instead.`;
       warnings.push(msg);
       console.error(`[telemetry] Warning: ${msg}`);
     }
