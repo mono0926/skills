@@ -100,6 +100,8 @@ git status --short
 
 > [!TIP]
 > 差分が大きい場合（例: 800 行超）は、`run_workflow` スクリプト内で変更ファイル一覧・`--stat`・ファイル別/先頭抜粋のみを渡し、各エージェントに自分の観点に関わるファイルを `read_file` や `git diff "$BASE_SHA" -- <path>` で直接読ませることでコンテキスト溢れと注意散漫を防ぐ。
+>
+> また、Full モードの敵対的レビューでは軽量〜中量モデル（例: `gemini-helium-medium`）で `Minor` の nitpick ノイズが増えて Precision が低下しやすいため、可能であれば `gemini-4-neon` / `gemini-4-carbon` 系などの上位モデル（または高い思考レベル）を使用し、軽量モデルで実行した場合は Step 3 で `Minor` 指摘を厳格にトリアージする。
 
 ---
 
